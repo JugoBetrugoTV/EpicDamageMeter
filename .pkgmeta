@@ -1,7 +1,8 @@
 package-as: EpicDamageMeter
 
 manual-changelog:
-  filename: CHANGELOG.txt
+  filename: RELEASE_NOTES.txt
 
 ignore:
   - README.md
+  - RELEASE_NOTES.txt

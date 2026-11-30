@@ -24,5 +24,10 @@ jobs:
         with:
           fetch-depth: 0
 
+      # Only the newest entry: the whole CHANGELOG.txt is far over GitHub's limit
+      # for a release description (125000 characters).
+      - name: Release notes
+        run: awk '/^Version /{n++} n==1' CHANGELOG.txt > RELEASE_NOTES.txt
+
       - name: Package and release
         uses: BigWigsMods/packager@v2
