@@ -13,8 +13,6 @@ Mists of Pandaria and WoW Forever.
 Install by extracting the `EpicDamageMeter` folder into
 `World of Warcraft/<client>/Interface/AddOns/`.
 
-CurseForge is no longer updated.
-
 ## Changelog
 
 See [CHANGELOG.txt](CHANGELOG.txt). The in-game changelog is under `/edm config`.

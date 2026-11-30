@@ -5264,9 +5264,13 @@ function Config:BuildCreditsTab()
     logCard.text:SetTextColor(unpack(CHANGELOG_TEXT))
     logCard.text:SetJustifyH("LEFT")
     logCard.text:SetText(table.concat({
+        "|cff66bbffv2.63.7|r\n",
+        "  |cffff5555Fix|r |cffffcc00Old download site mentioned nowhere any more|r\n",
+        "    Readme, changelogs and embedded libraries are cleaned up.\n",
+        "    Nothing changes in how the addon works.\n\n",
         "|cff66bbffv2.63.6|r\n",
         "  |cff00cc66NEW|r |cffffcc00Updates now come from Wago Addons and GitHub|r\n",
-        "    CurseForge is no longer updated. Get new versions through the Wago app\n",
+        "    Get new versions through the Wago app\n",
         "    or addons.wago.io - search for EpicDamageMeter.\n\n",
         "|cff66bbffv2.63.5|r\n",
         "  |cffff5555Fix|r |cffffcc00Reset button: data came back until a relog|r\n",

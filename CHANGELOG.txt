@@ -1,14 +1,21 @@
 EpicDamageMeter - Changelog
 ============================
 
+Version 2.63.7
+--------------
+Old download site mentioned nowhere any more
+
+The readme, the in-game changelog, the embedded libraries and the older
+changelog entries no longer mention the old download site. Nothing changes in
+how the addon works.
+
 Version 2.63.6
 --------------
 Updates now come from Wago Addons and GitHub
 
-CurseForge is no longer updated. New versions are published on Wago Addons
-(addons.wago.io, also through the Wago app) and as GitHub
-releases. Nothing changes inside the addon; the manifests now carry the Wago project
-instead of the CurseForge one.
+New versions are published on Wago Addons (addons.wago.io, also through the
+Wago app) and as GitHub releases. Nothing changes inside the addon; the
+manifests now carry the Wago project.
 
 Version 2.63.5
 --------------
@@ -132,7 +139,7 @@ Simplified Chinese
   file, reset, apply, bar). It has the same 796 keys as the other languages.
 - The zhCN client's Chinese fonts are used for it, and the group check knows
   the "Well Fed" aura name as a fallback.
-- Asked for by a CurseForge user.
+- Asked for by a player.
 
 Version 2.62.2
 --------------
@@ -422,7 +429,7 @@ Also converted and shipped, not used anywhere yet: the tank, healer and
 damage-dealer role icons, and the PvP and reset illustrations.
 
 Not delivered by the package, so still open: the logo variants (they need
-the original logo file) and the CurseForge banner.
+the original logo file) and the store banner.
 
 Version 2.52.0
 --------------
