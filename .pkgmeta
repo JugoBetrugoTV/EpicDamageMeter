@@ -1,0 +1,7 @@
+package-as: EpicDamageMeter
+
+manual-changelog:
+  filename: CHANGELOG.txt
+
+ignore:
+  - README.md

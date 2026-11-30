@@ -1,0 +1,22 @@
+<Bindings>
+    <!--
+        EpicDamageMeter key bindings.
+        These appear under ESC > Options > Keybindings > AddOns > "Epic Damage Meter".
+        Users assign their OWN keys here, so nothing is hardcoded and no existing
+        bind is overwritten. The binding bodies run in global scope, so they call
+        the globally-exposed _G.EpicDamageMeterCore object.
+        Binding display names live in Core/Bindings.lua (localized).
+    -->
+    <Binding name="EPICDAMAGEMETER_TOGGLE" header="EPICDAMAGEMETER" category="ADDONS">
+        if EpicDamageMeterCore then EpicDamageMeterCore:ToggleWindow() end
+    </Binding>
+    <Binding name="EPICDAMAGEMETER_SHOW" category="ADDONS">
+        if EpicDamageMeterCore then EpicDamageMeterCore:ShowWindow() end
+    </Binding>
+    <Binding name="EPICDAMAGEMETER_HIDE" category="ADDONS">
+        if EpicDamageMeterCore then EpicDamageMeterCore:HideWindow() end
+    </Binding>
+    <Binding name="EPICDAMAGEMETER_CONFIG" category="ADDONS">
+        if EpicDamageMeterCore then EpicDamageMeterCore:OpenConfig() end
+    </Binding>
+</Bindings>

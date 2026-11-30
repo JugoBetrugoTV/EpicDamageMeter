@@ -1,0 +1,31 @@
+# EpicDamageMeter
+
+A damage meter for World of Warcraft with real-time graphs and a custom UI.
+
+Supported clients: Retail (Midnight), Classic Era, The Burning Crusade, Wrath,
+Mists of Pandaria and WoW Forever.
+
+## Download
+
+- **Wago Addons:** search for EpicDamageMeter on https://addons.wago.io or in the Wago app
+- **GitHub:** the zip attached to each release on the [Releases page](https://github.com/JugoBetrugoTV/EpicDamageMeter/releases)
+
+Install by extracting the `EpicDamageMeter` folder into
+`World of Warcraft/<client>/Interface/AddOns/`.
+
+CurseForge is no longer updated.
+
+## Changelog
+
+See [CHANGELOG.txt](CHANGELOG.txt). The in-game changelog is under `/edm config`.
+
+## Releasing
+
+1. Set the new version in every TOC file and in `C.VERSION` (`bump_version.py`).
+2. Add the entry to `CHANGELOG.txt` and to the in-game changelog in `UI/Config.lua`.
+3. Commit, then push a tag with exactly that version, for example `2.63.6`.
+
+The GitHub Action in `.github/workflows/release.yml` then builds the zip, uploads it
+to Wago Addons and creates the GitHub release. It needs the repository secret
+`WAGO_API_TOKEN` (a Wago Addons API token). A tag containing `alpha` or `beta` is
+released as alpha or beta.
