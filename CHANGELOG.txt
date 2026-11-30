@@ -1,6 +1,25 @@
 EpicDamageMeter - Changelog
 ============================
 
+Version 2.63.8
+--------------
+Fights in dungeons and arenas kept their final numbers (Retail and Forever)
+
+After a fight the addon copies the game's numbers into its saved fight, once the
+game makes them readable. It waited at most nine seconds for that, and dropped
+the wait at the next pull. In dungeons and arenas the numbers stay hidden longer,
+so the copy ran on hidden numbers and set the saved fight to nothing, and in chain
+pulls the fight before never got its final numbers. A late copy could also read
+the next fight, because it asked for "the current fight" first.
+Now built like the reference. Checked in the simulation, not yet on a real client.
+
+- Every fight waits on its own until its numbers are readable, with no time
+  limit; a new pull only pauses the wait.
+- A fight is always read through its own session first, never through
+  "the current fight" once a newer one has started. This also applies to the
+  spell lists in the breakdown.
+- Numbers that are still hidden never overwrite numbers already saved.
+
 Version 2.63.7
 --------------
 Old download site mentioned nowhere any more

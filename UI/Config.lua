@@ -5264,6 +5264,11 @@ function Config:BuildCreditsTab()
     logCard.text:SetTextColor(unpack(CHANGELOG_TEXT))
     logCard.text:SetJustifyH("LEFT")
     logCard.text:SetText(table.concat({
+        "|cff66bbffv2.63.8|r\n",
+        "  |cffff5555Fix|r |cffffcc00Dungeon and arena fights keep their final numbers|r\n",
+        "    The saved fight waited only nine seconds for readable numbers and\n",
+        "    could end up empty or with the next pull. Now every fight waits on\n",
+        "    its own and is read through its own session. Retail and Forever.\n\n",
         "|cff66bbffv2.63.7|r\n",
         "  |cffff5555Fix|r |cffffcc00Old download site mentioned nowhere any more|r\n",
         "    Readme, changelogs and embedded libraries are cleaned up.\n",

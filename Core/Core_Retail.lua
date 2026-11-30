@@ -1137,20 +1137,36 @@ function Core:SyncFromDamageMeter(segment)
     --
     -- `sessionId` is that fight's own session: the game clears Current soon
     -- after combat, and without this a fight that ended first came out empty.
+    --
+    -- A session whose amounts or names are still secret is not used at all: the
+    -- sync zeroes the field first and only adds readable amounts, so a still
+    -- secret session wiped the fight to nothing. The fight is synced again once
+    -- its session is readable (WaitForSecretValueDrop).
     local function usable(session)
         if not session or Utils.IsUnreadableTable(session) then return nil end
         local sources = session.combatSources
         if not sources or Utils.IsUnreadableTable(sources) or #sources == 0 then return nil end
+        if issecretvalue then
+            for _, src in ipairs(sources) do
+                if issecretvalue(src.totalAmount) or issecretvalue(src.name) then return nil end
+            end
+        end
         return session
     end
+    -- The fight's own session id first, like the reference reads a stored fight
+    -- by its id. "Current" is only asked when the caller allows it: a late sync
+    -- ran after the next pull had started, and "Current" then was that next fight.
     local function syncIntoSegment(targetSegment, sessionType, sessionId)
         local gotData = false
         for _, t in ipairs(TYPES) do
-            local ok, res = pcall(C_DamageMeter.GetCombatSessionFromType, sessionType, t.enum)
-            local session = ok and usable(res) or nil
-            if not session and sessionId and C_DamageMeter.GetCombatSessionFromID then
+            local session
+            if sessionId and C_DamageMeter.GetCombatSessionFromID then
                 local ok2, res2 = pcall(C_DamageMeter.GetCombatSessionFromID, sessionId, t.enum)
                 session = ok2 and usable(res2) or nil
+            end
+            if not session and sessionType then
+                local ok, res = pcall(C_DamageMeter.GetCombatSessionFromType, sessionType, t.enum)
+                session = ok and usable(res) or nil
             end
             if session then
                 gotData = true
@@ -1204,8 +1220,12 @@ function Core:SyncFromDamageMeter(segment)
         return gotData
     end
 
-    -- Sync into current segment
-    local gotData = syncIntoSegment(segment, SESSION_CURRENT, segment.blzSessionId)
+    -- Sync into the fight. "Current" only while it is still this fight: the
+    -- newest segment, and no newer session than its own has started.
+    local id = segment.blzSessionId
+    local latest = self:GetLatestSessionId()
+    local currentIsThisFight = segment == DB.Data.currentSegment and (id == nil or latest == nil or id == latest)
+    local gotData = syncIntoSegment(segment, currentIsThisFight and SESSION_CURRENT or nil, id)
 
     -- Also sync into overall segment
     if DB.Data.overallSegment then
@@ -1353,111 +1373,106 @@ function Core:OnCombatEnd()
     -- In PvE this resolves immediately; in PvP it may take a few seconds.
     if segment and C_DamageMeter then
         self:WaitForSecretValueDrop(segment, function()
-            if not Core.inCombat then
-                pcall(Core.SyncFromDamageMeter, Core, segment)
-                pcall(Core.SyncSpellBreakdown, Core, segment)
-                if EDM.UI then EDM.UI:Refresh() end
+            pcall(Core.SyncFromDamageMeter, Core, segment)
+            pcall(Core.SyncSpellBreakdown, Core, segment)
+            if EDM.UI then EDM.UI:Refresh() end
 
-                if DB.DiscardIfTooShort then
-                    DB:DiscardIfTooShort(segment)
-                end
-                if DB.SaveSegments then
-                    DB:SaveSegments()
-                end
-
-                Core:CheckPersonalRecord(segment)
+            if DB.DiscardIfTooShort then
+                DB:DiscardIfTooShort(segment)
             end
+            if DB.SaveSegments then
+                DB:SaveSegments()
+            end
+
+            Core:CheckPersonalRecord(segment)
         end)
     end
 end
 
--- Poll C_DamageMeter session data until SecretValues are resolved, then invoke callback.
--- Smart post-combat resync of the live session.
--- In PvE, SecretValues drop immediately after PLAYER_REGEN_ENABLED.
--- In PvP (arenas/BGs), the server-side combat session may stay "open" for several seconds.
-function Core:WaitForSecretValueDrop(segment, callback)
-    -- Cancel any existing ticker
+-- After a fight: sync it once more as soon as its own session is readable.
+--
+-- Built like the reference's wait list: every fight waits on its own, a ticker
+-- checks once a second, it pauses while the player is in combat and has no time
+-- limit. The old version waited for one fight at most nine seconds and dropped
+-- it at the next pull. In a dungeon or arena the values stay secret longer than
+-- that, so the last sync ran on secret data, and in chain pulls the fight
+-- before never got its final numbers at all.
+Core._secretWait = Core._secretWait or {}   -- { [segment] = callback }
+
+function Core:CancelSecretWait()
     if self._secretDropTicker then
-        pcall(function() self._secretDropTicker:Cancel() end)
+        pcall(self._secretDropTicker.Cancel, self._secretDropTicker)
         self._secretDropTicker = nil
     end
+    wipe(self._secretWait)
+end
 
-    local maxAttempts = 30 -- 30 × 0.3s = 9s max wait
-    local attempt = 0
+-- Combat lockdown or the game's combat restriction: nothing is readable yet.
+local function stillInCombatRestriction()
+    if InCombatLockdown and InCombatLockdown() then return true end
+    if C_RestrictedActions and C_RestrictedActions.GetAddOnRestrictionState and Enum and Enum.AddOnRestrictionType then
+        local ok, state = pcall(C_RestrictedActions.GetAddOnRestrictionState, Enum.AddOnRestrictionType.Combat)
+        if ok and type(state) == "number" and state > 0 then return true end
+    end
+    return false
+end
 
-    local function checkAndSync()
-        attempt = attempt + 1
+function Core:WaitForSecretValueDrop(segment, callback)
+    if not segment or not callback then return end
+    self._secretWait[segment] = callback
 
-        -- Don't sync if we re-entered combat
-        if self.inCombat then
-            if self._secretDropTicker then
-                self._secretDropTicker:Cancel()
-                self._secretDropTicker = nil
-            end
-            return
-        end
-
-        -- Check restriction state (12.0+)
-        local stillRestricted = false
-        if C_RestrictedActions and C_RestrictedActions.GetAddOnRestrictionState and Enum and Enum.AddOnRestrictionType then
-            local ok, combatState = pcall(C_RestrictedActions.GetAddOnRestrictionState, Enum.AddOnRestrictionType.Combat)
-            if ok and combatState and combatState > 0 then
-                stillRestricted = true
-            end
-            if not stillRestricted then
-                local ok2, pvpState = pcall(C_RestrictedActions.GetAddOnRestrictionState, Enum.AddOnRestrictionType.PvPMatch)
-                if ok2 and pvpState and pvpState > 0 then
-                    stillRestricted = true
-                end
+    local function tick()
+        if Core.inCombat or stillInCombatRestriction() then return end
+        for seg, cb in pairs(Core._secretWait) do
+            if not Core:IsSessionStillSecret(seg) then
+                Core._secretWait[seg] = nil
+                local ok, err = pcall(cb)
+                if not ok then Utils.LogError("SYNC", "late sync: " .. tostring(err)) end
             end
         end
-
-        -- Also check if session data still contains SecretValues
-        if not stillRestricted then
-            stillRestricted = self:IsSessionStillSecret()
-        end
-
-        if not stillRestricted or attempt >= maxAttempts then
-            -- SecretValues resolved (or max attempts reached) — do the final sync
-            if self._secretDropTicker then
-                self._secretDropTicker:Cancel()
-                self._secretDropTicker = nil
-            end
-            Utils.DebugCat("PVP", "SecretValue drop after", attempt, "attempts, restricted:", stillRestricted)
-            if callback then callback() end
+        if not next(Core._secretWait) and Core._secretDropTicker then
+            Core._secretDropTicker:Cancel()
+            Core._secretDropTicker = nil
         end
     end
 
-    -- Try immediately first
-    checkAndSync()
-
-    -- If still needed, start polling
-    if self._secretDropTicker == nil and attempt < maxAttempts then
-        -- Not resolved yet — start a ticker
-        self._secretDropTicker = C_Timer.NewTicker(0.3, function(ticker)
-            checkAndSync()
-        end)
+    tick()
+    if next(self._secretWait) and not self._secretDropTicker then
+        self._secretDropTicker = C_Timer.NewTicker(1, tick)
     end
 end
 
--- Check if the current C_DamageMeter session still contains SecretValues.
--- Checks whether the server-side session is still open.
-function Core:IsSessionStillSecret()
-    if not C_DamageMeter or not C_DamageMeter.GetCombatSessionFromType then return false end
-
+-- Is this fight's session (any meter type) still handing out secrets? Without a
+-- session id of its own, the current session is asked while it is still this
+-- fight. A session that cannot be read at all counts as not secret: then there
+-- is nothing to wait for, and the sync simply finds nothing.
+function Core:IsSessionStillSecret(segment)
+    if not C_DamageMeter or not issecretvalue then return false end
     local SESSION_CURRENT = Enum and Enum.DamageMeterSessionType and Enum.DamageMeterSessionType.Current or 1
     local DMT = Enum and Enum.DamageMeterType or {}
-    local TYPE_DAMAGE = DMT.DamageDone or 0
+    local types = { DMT.DamageDone or 0, DMT.HealingDone or 2 }
+    if DMT.DamageTaken ~= nil then types[#types + 1] = DMT.DamageTaken end
+    if DMT.Absorbs ~= nil then types[#types + 1] = DMT.Absorbs end
 
-    local ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SESSION_CURRENT, TYPE_DAMAGE)
-    if not ok or not session or not session.combatSources then return false end
+    local id = segment and segment.blzSessionId
+    if not id and segment and segment ~= DB.Data.currentSegment then return false end
 
-    for _, src in ipairs(session.combatSources) do
-        if issecretvalue(src.totalAmount) then return true end
-        if issecretvalue(src.sourceGUID) then return true end
-        if issecretvalue(src.name) then return true end
+    for _, meterType in ipairs(types) do
+        local ok, session
+        if id and C_DamageMeter.GetCombatSessionFromID then
+            ok, session = pcall(C_DamageMeter.GetCombatSessionFromID, id, meterType)
+        elseif C_DamageMeter.GetCombatSessionFromType then
+            ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, SESSION_CURRENT, meterType)
+        end
+        if ok and session and not Utils.IsUnreadableTable(session) then
+            local sources = session.combatSources
+            if sources and not Utils.IsUnreadableTable(sources) then
+                for _, src in ipairs(sources) do
+                    if issecretvalue(src.totalAmount) or issecretvalue(src.name) then return true end
+                end
+            end
+        end
     end
-
     return false
 end
 
@@ -2017,10 +2032,15 @@ function Core:FetchSpellBreakdown(actor, sessionId)
         end
     end
 
-    -- Current first, then the last finalised session: the client wipes the
-    -- Current session almost immediately after combat ends, which is exactly
-    -- when a snapshot is most likely to run.
+    -- The fight's own session when it is known, "Current" only without one: a
+    -- late sync ran after the next pull had started, and "Current" then held
+    -- the next fight's spells.
     local function fetch(meterType)
+        if sessionId and C_DamageMeter.GetCombatSessionSourceFromID then
+            local ok2, data2 = pcall(C_DamageMeter.GetCombatSessionSourceFromID, sessionId, meterType, guid, nil)
+            if ok2 and data2 and data2.combatSpells and #data2.combatSpells > 0 then return data2 end
+            return nil
+        end
         local ok, data = pcall(C_DamageMeter.GetCombatSessionSourceFromType, SESSION_CURRENT, meterType, guid, nil)
         if ok and data and data.combatSpells and #data.combatSpells > 0 then return data end
         if segmentSession and C_DamageMeter.GetCombatSessionSourceFromID then
@@ -2757,6 +2777,8 @@ function Core:Reset(keepHistory)
     self.latestBlzSessionId = nil
     self.sessionThisCombat = nil
     self.sessionAtCombatStart = nil
+    -- Fights still waiting for a late sync are gone with the data.
+    if self.CancelSecretWait then self:CancelSecretWait() end
     if EDM.UI and EDM.UI._sessionMemo then wipe(EDM.UI._sessionMemo) end
     self.resetTime = GetTime()
     DB:Reset()
