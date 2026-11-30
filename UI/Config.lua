@@ -5264,6 +5264,10 @@ function Config:BuildCreditsTab()
     logCard.text:SetTextColor(unpack(CHANGELOG_TEXT))
     logCard.text:SetJustifyH("LEFT")
     logCard.text:SetText(table.concat({
+        "|cff66bbffv2.63.9|r\n",
+        "  |cffff5555Fix|r |cffffcc00A fight no longer ends while the group still fights|r\n",
+        "    Dead in a dungeon or raid, during a boss, in an arena match or in a\n",
+        "    battleground: the fight now waits until it is really over.\n\n",
         "|cff66bbffv2.63.8|r\n",
         "  |cffff5555Fix|r |cffffcc00Dungeon and arena fights keep their final numbers|r\n",
         "    The saved fight waited only nine seconds for readable numbers and\n",

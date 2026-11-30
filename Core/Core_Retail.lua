@@ -151,7 +151,7 @@ if EventRegistry and EventRegistry.RegisterFrameEventAndCallback then
     regFrameEvent("PLAYER_REGEN_DISABLED",
         guard(function(...) Core:OnCombatStart() end))
     regFrameEvent("PLAYER_REGEN_ENABLED",
-        guard(function(...) Core:OnCombatEnd() end))
+        guard(function(...) Core:OnRegenEnabled() end))
     regFrameEvent("ENCOUNTER_START",
         guard(function(...) Core:OnEncounterStart("ENCOUNTER_START", ...) end))
     regFrameEvent("ENCOUNTER_END",
@@ -999,7 +999,76 @@ function Core:OnUpdateTimer()
 end
 
 -- Combat start
+-- Leaving combat yourself does not always end the fight. Like the reference:
+-- not while a boss encounter runs, not while the arena match is still on, not
+-- in a battleground while the group still fights, and not in a dungeon or raid
+-- while you lie dead and the group still fights. Ending there split one pull
+-- into several fights and hid the window while the group was still fighting.
+local function groupStillFighting()
+    local function fighting(unit)
+        local ok, v = pcall(UnitAffectingCombat, unit)
+        if not ok or (issecretvalue and issecretvalue(v)) then return false end
+        return v and true or false
+    end
+    if fighting("player") then return true end
+    local n = GetNumGroupMembers and GetNumGroupMembers() or 0
+    if IsInRaid and IsInRaid() then
+        for i = 1, n do if fighting("raid" .. i) then return true end end
+    elseif IsInGroup and IsInGroup() then
+        for i = 1, n - 1 do if fighting("party" .. i) then return true end end
+    end
+    return false
+end
+
+function Core:ShouldHoldCombatEnd()
+    if self.encounterInProgress then return true end
+    local _, instanceType = GetInstanceInfo()
+    if instanceType == "arena" then
+        if C_PvP and C_PvP.IsMatchComplete then
+            local ok, done = pcall(C_PvP.IsMatchComplete)
+            if ok and done == false then return true end
+        end
+    elseif instanceType == "pvp" then
+        if groupStillFighting() then return true end
+    elseif instanceType == "raid" or instanceType == "party" then
+        local ok, dead = pcall(UnitIsDeadOrGhost, "player")
+        if ok and dead == true and groupStillFighting() then return true end
+    end
+    return false
+end
+
+function Core:CancelCombatEndHold()
+    if self._combatEndHold then
+        pcall(self._combatEndHold.Cancel, self._combatEndHold)
+        self._combatEndHold = nil
+    end
+end
+
+function Core:OnRegenEnabled()
+    if self.inCombat and self:ShouldHoldCombatEnd() then
+        if not self._combatEndHold then
+            -- Twice a second, like the reference, until the fight is over.
+            self._combatEndHold = C_Timer.NewTicker(0.5, function()
+                if not Core.inCombat then Core:CancelCombatEndHold(); return end
+                if InCombatLockdown and InCombatLockdown() then return end
+                if not Core:ShouldHoldCombatEnd() then
+                    Core:CancelCombatEndHold()
+                    Core:OnCombatEnd()
+                end
+            end)
+        end
+        return
+    end
+    self:CancelCombatEndHold()
+    self:OnCombatEnd()
+end
+
 function Core:OnCombatStart()
+    -- Back in combat while the end of the fight was held: it is the same fight.
+    if self._combatEndHold and self.inCombat then
+        self:CancelCombatEndHold()
+        return
+    end
     self.inCombat = true
     self.combatStartTime = GetTime()
     self.sessionThisCombat = nil
@@ -2779,6 +2848,7 @@ function Core:Reset(keepHistory)
     self.sessionAtCombatStart = nil
     -- Fights still waiting for a late sync are gone with the data.
     if self.CancelSecretWait then self:CancelSecretWait() end
+    if self.CancelCombatEndHold then self:CancelCombatEndHold() end
     if EDM.UI and EDM.UI._sessionMemo then wipe(EDM.UI._sessionMemo) end
     self.resetTime = GetTime()
     DB:Reset()

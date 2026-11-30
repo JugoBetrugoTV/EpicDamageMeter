@@ -1,6 +1,23 @@
 EpicDamageMeter - Changelog
 ============================
 
+Version 2.63.9
+--------------
+A fight no longer ends while the group is still fighting (Retail and Forever)
+
+The fight ended the moment you left combat yourself. Dying in a dungeon or raid
+while the group fought on, or a boss encounter you were briefly out of combat in,
+split one pull into several fights and could hide an auto-hidden window in the
+middle of the fight. Now built like the reference. Checked in the simulation, not
+yet on a real client.
+
+The end of the fight now waits:
+- while a boss encounter is still running,
+- in an arena, until the match is over,
+- in a battleground, while anyone in the group is still in combat,
+- in a dungeon or raid while you are dead, until the group is out of combat.
+Entering combat again in that time continues the same fight.
+
 Version 2.63.8
 --------------
 Fights in dungeons and arenas kept their final numbers (Retail and Forever)
