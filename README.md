@@ -9,6 +9,7 @@ Mists of Pandaria and WoW Forever.
 
 - **Wago Addons:** search for EpicDamageMeter on https://addons.wago.io or in the Wago app
 - **GitHub:** the zip attached to each release on the [Releases page](https://github.com/JugoBetrugoTV/EpicDamageMeter/releases)
+- **WowUp:** through the WowUp Hub, which reads the GitHub releases
 
 Install by extracting the `EpicDamageMeter` folder into
 `World of Warcraft/<client>/Interface/AddOns/`.
@@ -27,3 +28,7 @@ The GitHub Action in `.github/workflows/release.yml` then builds the zip, upload
 to Wago Addons and creates the GitHub release. It needs the repository secret
 `WAGO_API_TOKEN` (a Wago Addons API token). A tag containing `alpha` or `beta` is
 released as alpha or beta.
+
+Screenshots for the WowUp Hub go into a `.previews` folder on the tagged branch;
+the Hub takes whatever is there when it processes a release. The folder is not
+shipped (see `.pkgmeta`). Categories there come from the repository topics.
