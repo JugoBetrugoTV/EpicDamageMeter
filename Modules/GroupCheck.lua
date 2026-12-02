@@ -588,7 +588,7 @@ end
 -- ── Report ──────────────────────────────────────────────────────────────────
 
 local function Send(text, channel)
-    if channel then SendChatMessage(text, channel) else print("|cffffc233EDM|r " .. text) end
+    if channel then Utils.SendChatLine(text, channel) else print("|cffffc233EDM|r " .. text) end
 end
 
 -- Names in chunks that fit one chat line.

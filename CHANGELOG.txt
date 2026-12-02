@@ -1,6 +1,29 @@
 EpicDamageMeter - Changelog
 ============================
 
+Version 2.64.0
+--------------
+Report to chat rebuilt (Retail and Forever)
+
+Compared with how the reference reports, ours had several faults. Checked in the
+simulation, not yet on a real client.
+
+- It called the old chat function directly. The game replaced that one in 11.2, and
+  on a client that no longer loads it every report failed with an error. All clients.
+- The report always read the first window. It now reads the window whose report
+  button you pressed, with the fight that window shows. All clients.
+- It read the addon's saved fight before the game's meter. During a fight that one is
+  empty ("No data to report"), or still holds older fights when new fights are not
+  separated. It now reads what the bars are drawn from, and says so when the game
+  still hides the numbers.
+- New in the report menu: report what the window shows, in any mode (damage taken,
+  interrupts, dispels and so on). In chat: /edm report party window 5
+- Every line also shows the share of the total, and overall reports are named so.
+- "My Stats" follows the window's fight too.
+- Lines go out 0.2 seconds apart so long reports are not cut off (say and yell stay
+  immediate, the game only takes those straight from a click). All clients.
+- Party and raid reports go to the instance chat in a group finder group. All clients.
+
 Version 2.63.9
 --------------
 A fight no longer ends while the group is still fighting (Retail and Forever)

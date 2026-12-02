@@ -630,7 +630,7 @@ function Instance:CreateTitleBar()
     self.reportBtn = CreateTitleButton(self.titleBar, ">", DIM, CYAN, 22, "btn_report")
     self.reportBtn:SetPoint("RIGHT", self.resetBtn, "LEFT", 0, 0)
     self.reportBtn:SetScript("OnClick", function(btn)
-        if EDM.Core then EDM.Core:ShowReportMenu(btn) end
+        if EDM.Core then EDM.Core:ShowReportMenu(btn, self) end
     end)
     self.reportBtn:SetScript("OnEnter", function(btn)
         if btn._hasIcon and btn.icon then btn.icon:SetVertexColor(btn._hoverColor[1], btn._hoverColor[2], btn._hoverColor[3], 1.0) end
@@ -4562,108 +4562,119 @@ function UI:GetPrimaryInstance()
     return best
 end
 
--- Build report rows for the chat report. Honors the primary window's segment
--- selection (Current / Overall / a past fight) instead of always reading the
--- live segment. On Retail, when the CLEU database has no rows for that segment
--- (data only lives in Blizzard's C_DamageMeter), it falls back to reading the
--- session the bars are rendered from — that's the "can't post data to chat" fix.
---   reportMode: "damage" | "healing"
--- Returns: rows = { {name=, value=, perSecond=}, ... } (desc), total, totalPS,
---          duration, source ("db" | "meter" | "none")
-function UI:BuildReportData(reportMode, reportCount)
-    reportCount = reportCount or 5
-    local isHeal = (reportMode == "healing")
-    local instance = self:GetPrimaryInstance()
+-- The game's session a window shows, for a report. Same choice as the render
+-- (UpdateFromDamageMeter): overall, current, or the viewed fight by its own id.
+-- Returns "ok" + session + duration, "secret" while the game hides the numbers, or
+-- "none" when there is no session to read and the saved fight has to answer.
+function UI:ReadReportSession(instance, enumType)
+    if not (EDM.useMeterAPI and C_DamageMeter and C_DamageMeter.GetCombatSessionFromType) then return "none" end
+    local DST = Enum and Enum.DamageMeterSessionType or {}
     local segIndex = instance and instance.segmentIndex or 0
-
-    -- Resolve the segment the user is viewing
-    local segment
-    if segIndex == -1 then
-        segment = DB.Data.overallSegment
-    elseif segIndex and segIndex > 0 then
-        segment = DB.Data.segments and DB.Data.segments[segIndex]
+    local ok, session, sessionType, sessionId
+    if segIndex > 0 then
+        local seg = DB.Data.segments and DB.Data.segments[segIndex]
+        sessionId = seg and seg.blzSessionId
+        if not sessionId or not C_DamageMeter.GetCombatSessionFromID then return "none" end
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromID, sessionId, enumType)
     else
-        segment = DB.Data.currentSegment
+        sessionType = segIndex == -1 and (DST.Overall or 0) or (DST.Current or 1)
+        ok, session = pcall(C_DamageMeter.GetCombatSessionFromType, sessionType, enumType)
+    end
+    if not ok or not session or Utils.IsUnreadableTable(session) then return "none" end
+    local sources = session.combatSources
+    if not sources or Utils.IsUnreadableTable(sources) or #sources == 0 then return "none" end
+    if issecretvalue then
+        if issecretvalue(session.totalAmount) then return "secret" end
+        for _, s in ipairs(sources) do
+            if issecretvalue(s.totalAmount) or issecretvalue(s.name) then return "secret" end
+        end
+    end
+    return "ok", session, Utils.SessionDuration(session, sessionType, sessionId)
+end
+
+-- The saved fight a window shows.
+function UI:GetReportSegment(instance)
+    local segIndex = instance and instance.segmentIndex or 0
+    if segIndex == -1 then return DB.Data.overallSegment end
+    if segIndex > 0 then return DB.Data.segments and DB.Data.segments[segIndex] end
+    return DB.Data.currentSegment
+end
+
+-- Build report rows for the chat report, from the window the report was opened
+-- on and the fight it shows. On clients with the game's meter that is the session
+-- the bars are drawn from, as in the reference; the saved fight only answers when
+-- there is none. It used to be the other way round: during a fight the saved one
+-- is empty or still the last one, and that went to chat.
+--   reportMode: "damage" | "healing" | "window" (the mode the window shows)
+-- Returns: rows = { {name=, value=, perSecond=}, ... } (desc), total, totalPS,
+--          duration, source ("db" | "meter" | "secret" | "none")
+local REPORT_DB_FIELD = {
+    [C.DISPLAY_MODE.DAMAGE_DONE] = "damage", [C.DISPLAY_MODE.DPS] = "damage",
+    [C.DISPLAY_MODE.HEALING_DONE] = "healing", [C.DISPLAY_MODE.HPS] = "healing",
+    [C.DISPLAY_MODE.DAMAGE_TAKEN] = "damageTaken", [C.DISPLAY_MODE.ABSORBS] = "absorbs",
+    [C.DISPLAY_MODE.INTERRUPTS] = "interrupts", [C.DISPLAY_MODE.DISPELS] = "dispels",
+}
+
+function UI:BuildReportData(reportMode, reportCount, instance)
+    reportCount = reportCount or 5
+    instance = instance or self:GetPrimaryInstance()
+    local DMT = Enum and Enum.DamageMeterType or {}
+
+    local displayMode, enumType
+    if reportMode == "window" then
+        displayMode = instance and instance.mode or C.DISPLAY_MODE.DAMAGE_DONE
+        -- What the window last drew, if it drew this mode from the meter.
+        if instance and instance._blzMode == displayMode then enumType = instance._blzEnumType end
+        -- The rate modes list the same players; the rate is in every row anyway.
+        if enumType ~= nil and enumType == DMT.Dps then enumType = DMT.DamageDone or 0 end
+        if enumType ~= nil and enumType == DMT.Hps then enumType = DMT.HealingDone or 2 end
+    elseif reportMode == "healing" then
+        displayMode, enumType = C.DISPLAY_MODE.HEALING_DONE, DMT.HealingDone or 2
+    else
+        displayMode, enumType = C.DISPLAY_MODE.DAMAGE_DONE, DMT.DamageDone or 0
     end
 
+    local rows, total = {}, 0
+    local segment = self:GetReportSegment(instance)
     local duration = segment and DB:GetSegmentDuration(segment) or 0
     if duration == 0 then duration = 1 end
 
-    local displayMode = isHeal and C.DISPLAY_MODE.HEALING_DONE or C.DISPLAY_MODE.DAMAGE_DONE
-
-    -- 1) Try the CLEU database (always populated on Classic; PvE on Retail)
-    local rows, total = {}, 0
-    if segment then
-        local actors = DB:GetSortedActors(segment, displayMode)
-        if actors and #actors > 0 then
-            local maxReport = math.min(reportCount, #actors)
-            for i = 1, maxReport do
-                local actor = actors[i]
-                local value = isHeal and (actor.healing or 0) or (actor.damage or 0)
-                if value > 0 then
-                    rows[#rows + 1] = { name = Utils.RemoveRealmName(actor.name, actor.guid) or "Unknown", value = value, perSecond = value / duration }
-                end
-            end
-            total = isHeal and (segment.totalHealing or 0) or (segment.totalDamage or 0)
-            if #rows > 0 then
-                return rows, total, total / duration, duration, "db"
-            end
-        end
-    end
-
-    -- 2) Retail fallback: read the C_DamageMeter session the bars use.
-    if EDM.useMeterAPI and C_DamageMeter and C_DamageMeter.GetCombatSessionFromType then
-        local DMT = Enum and Enum.DamageMeterType or {}
-        local enumType = isHeal and (DMT.HealingDone or 2) or (DMT.DamageDone or 0)
-        local sessionType = (instance and instance._blzSessionType) or "current"
-        local sessionId = instance and instance._blzSessionId
-
-        local sok, session
-        if sessionType == "expired" and sessionId and C_DamageMeter.GetCombatSessionFromID then
-            sok, session = pcall(C_DamageMeter.GetCombatSessionFromID, sessionId, enumType)
-        else
-            sok, session = pcall(C_DamageMeter.GetCombatSessionFromType, sessionType, enumType)
-        end
-
-        if sok and session and not Utils.IsUnreadableTable(session)
-           and session.combatSources and not Utils.IsUnreadableTable(session.combatSources) then
-            local sources = session.combatSources
-            -- A secret duration counts as none (the reference's
-            -- dealWithDuration): comparing it would raise.
-            local dur = session.durationSeconds
-            if dur and not (issecretvalue and issecretvalue(dur)) and dur > 0 then
-                duration = dur
-            end
-            -- Sources are already sorted by Blizzard. Skip secret values (PvP).
-            local maxReport = math.min(reportCount, #sources)
-            for i = 1, maxReport do
-                local s = sources[i]
-                local amount = s and s.totalAmount
-                local plainAmount = nil
-                if amount ~= nil and not (issecretvalue and issecretvalue(amount)) then
-                    plainAmount = tonumber(tostring(amount)) or 0
-                end
-                local name = s and s.name
-                if name and (issecretvalue and issecretvalue(name)) then name = nil end
-                if name then name = Utils.RemoveRealmName(name, s.sourceGUID) end
-                if plainAmount and plainAmount > 0 then
+    -- 1) The game's session
+    if enumType ~= nil then
+        local state, session, secs = self:ReadReportSession(instance, enumType)
+        if state == "secret" then return rows, 0, 0, duration, "secret" end
+        if state == "ok" then
+            if secs and secs > 0 then duration = secs end
+            for i = 1, math.min(reportCount, #session.combatSources) do
+                local s = session.combatSources[i]
+                local amount = tonumber(s.totalAmount) or 0
+                if amount > 0 or reportMode == "window" then
                     rows[#rows + 1] = {
-                        name = name or "Unknown",
-                        value = plainAmount,
-                        perSecond = plainAmount / duration,
+                        name = Utils.RemoveRealmName(s.name, s.sourceGUID) or "Unknown",
+                        value = amount,
+                        perSecond = amount / duration,
                     }
                 end
             end
-            if session.totalAmount ~= nil and not (issecretvalue and issecretvalue(session.totalAmount)) then
-                total = tonumber(tostring(session.totalAmount)) or 0
-            else
-                -- recompute from what we could read
-                for _, r in ipairs(rows) do total = total + r.value end
-            end
-            if #rows > 0 then
-                return rows, total, total / duration, duration, "meter"
+            total = tonumber(session.totalAmount) or 0
+            if #rows > 0 then return rows, total, total / duration, duration, "meter" end
+        end
+    end
+
+    -- 2) The saved fight (always on Classic)
+    local field = REPORT_DB_FIELD[displayMode]
+    if segment and field then
+        local actors = DB:GetSortedActors(segment, displayMode) or {}
+        for i, actor in ipairs(actors) do
+            local value = tonumber(actor[field]) or 0
+            total = total + value
+            if i <= reportCount and value > 0 then
+                rows[#rows + 1] = { name = Utils.RemoveRealmName(actor.name, actor.guid) or "Unknown", value = value, perSecond = value / duration }
             end
         end
+        if field == "damage" and (segment.totalDamage or 0) > 0 then total = segment.totalDamage end
+        if field == "healing" and (segment.totalHealing or 0) > 0 then total = segment.totalHealing end
+        if #rows > 0 then return rows, total, total / duration, duration, "db" end
     end
 
     return rows, total, total / duration, duration, "none"
@@ -4894,6 +4905,7 @@ function Instance:UpdateBarsFromDamageMeter(sessionType, duration, sessionId)
     self._blzSessionType = sessionType
     self._blzSessionId = sessionId
     self._blzEnumType = enumType
+    self._blzMode = self.mode
 
     -- Session-level values — passed DIRECTLY to widgets.
     -- WoW handles SecretValues AND plain values identically via SetMinMaxValues/SetValue.

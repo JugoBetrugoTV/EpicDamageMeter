@@ -2419,14 +2419,15 @@ function Core:CreateNewWindow()
 end
 
 -- Report to chat with enhanced options
-function Core:ReportToChat(input)
+function Core:ReportToChat(input, instance)
     -- Parse channel and mode from input
     -- Format: /edm report [channel] [mode] [count]
     -- Examples: /edm report party damage 5
     --           /edm report raid healing
     --           /edm report guild own
+    --           /edm report party window   (what the window shows)
     local channel = "SAY"
-    local reportMode = "damage" -- damage, healing, own
+    local reportMode = "damage" -- damage, healing, own, window
     local reportCount = 5
     local whisperTarget = nil
 
@@ -2467,6 +2468,8 @@ function Core:ReportToChat(input)
                 reportMode = "healing"
             elseif mode == "own" or mode == "self" or mode == "me" then
                 reportMode = "own"
+            elseif mode == "window" or mode == "win" then
+                reportMode = "window"
             end
         end
 
@@ -2477,118 +2480,139 @@ function Core:ReportToChat(input)
         end
     end
 
-    -- Get segment data
-    local segment = DB.Data.currentSegment
-    if not segment then
+    -- The window the report was opened on; from the chat command the main one.
+    local UIRef = EDM.UI
+    if not UIRef or not UIRef.BuildReportData then
         self:Print(L["No data to report"] or "No data to report")
         return
     end
-
-    local duration = DB:GetSegmentDuration(segment)
-    if duration == 0 then duration = 1 end
+    instance = instance or UIRef:GetPrimaryInstance()
+    local segment = UIRef:GetReportSegment(instance)
+    local overall = instance and instance.segmentIndex == -1
 
     -- Helper function to send message
+    local sent = 0
     local function SendMsg(msg)
-        if channel == "WHISPER" and whisperTarget then
-            SendChatMessage(msg, channel, nil, whisperTarget)
-        else
-            SendChatMessage(msg, channel)
-        end
+        sent = sent + 1
+        Utils.SendChatLine(msg, channel, channel == "WHISPER" and whisperTarget or nil, sent)
+    end
+    local function PrintSecret()
+        local key = "The game still hides these numbers. Try again after combat."
+        self:Print(L[key] or key)
     end
 
     -- Report own data
     if reportMode == "own" then
-        local playerGuid = UnitGUID("player")
-        local playerActor = segment.actors[playerGuid]
+        local playerActor = segment and segment.actors and segment.actors[UnitGUID("player")]
+        local DMT = Enum and Enum.DamageMeterType or {}
+        local duration = segment and DB:GetSegmentDuration(segment) or 0
 
-        if not playerActor then
+        -- The same source as the bars: the game's session first.
+        local fromMeter = false
+        local function Own(enumType, field)
+            local state, session, secs = UIRef:ReadReportSession(instance, enumType)
+            if state == "secret" then return nil end
+            if state == "ok" then
+                fromMeter = true
+                if secs and secs > 0 then duration = secs end
+                for _, s in ipairs(session.combatSources) do
+                    local mine = s.isLocalPlayer
+                    if not issecretvalue(mine) and mine then return tonumber(s.totalAmount) or 0 end
+                end
+                return 0
+            end
+            return playerActor and tonumber(playerActor[field]) or 0
+        end
+        local damage = Own(DMT.DamageDone or 0, "damage")
+        local healing = Own(DMT.HealingDone or 2, "healing")
+        if not damage or not healing then PrintSecret(); return end
+        if not playerActor and not fromMeter or (damage == 0 and healing == 0) then
             self:Print(L["No personal data to report"] or "No personal data to report")
             return
         end
+        if duration == 0 then duration = 1 end
 
-        local dps = playerActor.damage / duration
-        local hps = playerActor.healing / duration
-
-        SendMsg(string.format("--- My Stats (%s) ---", Utils.FormatTime(duration)))
+        SendMsg(string.format("--- My Stats%s (%s) ---", overall and " Overall" or "", Utils.FormatTime(duration)))
         SendMsg(string.format("Damage: %s (%s DPS) | Healing: %s (%s HPS)",
-            Utils.FormatNumber(playerActor.damage),
-            Utils.FormatNumber(dps),
-            Utils.FormatNumber(playerActor.healing),
-            Utils.FormatNumber(hps)
+            Utils.FormatNumber(damage),
+            Utils.FormatNumber(damage / duration),
+            Utils.FormatNumber(healing),
+            Utils.FormatNumber(healing / duration)
         ))
 
         -- Top abilities
-        if playerActor.abilities and next(playerActor.abilities) then
-            local sortedAbilities = {}
-            for _, ability in pairs(playerActor.abilities) do
-                if ability.damage > 0 then
-                    table.insert(sortedAbilities, ability)
-                end
+        local sortedAbilities = {}
+        for _, ability in pairs(playerActor and playerActor.abilities or {}) do
+            if (ability.damage or 0) > 0 then
+                table.insert(sortedAbilities, ability)
             end
-            table.sort(sortedAbilities, function(a, b) return a.damage > b.damage end)
-
-            if #sortedAbilities > 0 then
-                local topAbilities = {}
-                for i = 1, math.min(3, #sortedAbilities) do
-                    table.insert(topAbilities, string.format("%s: %s", sortedAbilities[i].name, Utils.FormatNumber(sortedAbilities[i].damage)))
-                end
-                SendMsg("Top: " .. table.concat(topAbilities, " | "))
+        end
+        table.sort(sortedAbilities, function(a, b) return a.damage > b.damage end)
+        if #sortedAbilities > 0 then
+            local topAbilities = {}
+            for i = 1, math.min(3, #sortedAbilities) do
+                table.insert(topAbilities, string.format("%s: %s", sortedAbilities[i].name, Utils.FormatNumber(sortedAbilities[i].damage)))
             end
+            SendMsg("Top: " .. table.concat(topAbilities, " | "))
         end
         return
     end
 
-    -- Report group data — use the shared UI helper so the report honors the
-    -- window's segment selection AND falls back to C_DamageMeter when the CLEU
-    -- database is empty (the "can't post data to chat" fix on Retail).
+    -- Report group data: the fight and, for "window", the mode the window shows.
     local modeLabel = reportMode == "healing" and "Healing" or "Damage"
     local psLabel = reportMode == "healing" and "HPS" or "DPS"
-
-    local rows, total, totalPS, repDuration
-    if EDM.UI and EDM.UI.BuildReportData then
-        rows, total, totalPS, repDuration = EDM.UI:BuildReportData(reportMode, reportCount)
+    if reportMode == "window" then
+        local M, mode = C.DISPLAY_MODE, instance and instance.mode
+        modeLabel = C.DISPLAY_MODE_NAMES[mode] or "Damage"
+        if mode == M.HEALING_DONE or mode == M.HPS or mode == M.ABSORBS then
+            psLabel = "HPS"
+        elseif mode ~= M.DAMAGE_DONE and mode ~= M.DPS then
+            psLabel = nil   -- counts, and damage taken, have no rate worth a name
+        end
+        modeLabel = L[modeLabel] or modeLabel
     end
 
-    if not rows or #rows == 0 then
+    local rows, total, totalPS, duration, source = UIRef:BuildReportData(reportMode, reportCount, instance)
+    if source == "secret" then PrintSecret(); return end
+
+    if #rows == 0 then
         -- One format string per language. Gluing L["No"], the raw English
         -- mode word and L["data to report"] together produced "Nein damage
         -- Daten zum Melden": the wrong "No" (the yes/no answer beat the
         -- "none of" one), an untranslated mode, and word order no language
         -- but English can use.
-        local modeWord = reportMode == "healing" and "Healing" or "Damage"
         self:Print(string.format(L["No %s data to report"] or "No %s data to report",
-            L[modeWord] or modeWord))
+            L[modeLabel] or modeLabel))
         return
     end
 
-    duration = repDuration or duration
+    SendMsg(string.format("--- EpicDM %s%s Report (%s) ---", overall and "Overall " or "", modeLabel, Utils.FormatTime(duration)))
 
-    SendMsg(string.format("--- EpicDM %s Report (%s) ---", modeLabel, Utils.FormatTime(duration)))
-
+    -- Rate where there is one, and the share of the whole, as the reference reports it.
     for i, row in ipairs(rows) do
-        SendMsg(string.format("%d. %s - %s (%s %s)",
-            i,
-            row.name or "Unknown",
-            Utils.FormatNumber(row.value),
-            Utils.FormatNumber(row.perSecond),
-            psLabel
-        ))
+        local extra = string.format("%.1f%%", total > 0 and row.value / total * 100 or 0)
+        if psLabel then extra = Utils.FormatNumber(row.perSecond) .. " " .. psLabel .. ", " .. extra end
+        SendMsg(string.format("%d. %s - %s (%s)", i, row.name or "Unknown", Utils.FormatNumber(row.value), extra))
     end
 
     -- Total line
-    SendMsg(string.format("Total: %s %s (%s %s)",
-        Utils.FormatNumber(total or 0),
-        modeLabel:lower(),
-        Utils.FormatNumber(totalPS or 0),
-        psLabel
-    ))
+    if psLabel then
+        SendMsg(string.format("Total: %s (%s %s)", Utils.FormatNumber(total), Utils.FormatNumber(totalPS), psLabel))
+    else
+        SendMsg(string.format("Total: %s", Utils.FormatNumber(total)))
+    end
 end
 
 -- Show chat report menu (for UI button) - using custom menu for reliable clicks
-function Core:ShowReportMenu(parentFrame)
+function Core:ShowReportMenu(parentFrame, instance)
     if not self.reportMenu then
         self.reportMenu = self:CreateReportMenu()
     end
+    -- The report is about the window whose button was pressed, not the first one.
+    self.reportInstance = instance
+    local shown = instance or (EDM.UI and EDM.UI.GetPrimaryInstance and EDM.UI:GetPrimaryInstance())
+    local modeName = C.DISPLAY_MODE_NAMES[shown and shown.mode] or "Damage Done"
+    self.reportMenu.windowHeader:SetText("|cffffc233" .. (L[modeName] or modeName) .. "|r")
 
     -- Position at cursor
     local x, y = GetCursorPosition()
@@ -2624,6 +2648,7 @@ function Core:CreateReportMenu()
         header:SetPoint("TOPLEFT", 8, yOffset)
         header:SetText(color .. (L[text] or text) .. "|r")
         yOffset = yOffset - 16
+        return header
     end
 
     local function CreateMenuItem(text, command)
@@ -2661,7 +2686,7 @@ function Core:CreateReportMenu()
             btn.bg:SetColorTexture(0.15, 0.15, 0.2, 0)
         end)
         btn:SetScript("OnClick", function()
-            Core:ReportToChat(command)
+            Core:ReportToChat(command, Core.reportInstance)
             menu:Hide()
         end)
 
@@ -2671,6 +2696,14 @@ function Core:CreateReportMenu()
 
     -- Build menu
     CreateHeader("Report to Chat", "|cff00ff00")
+
+    -- What the window shows, whatever the mode; the header gets its name on opening.
+    yOffset = yOffset - 4
+    menu.windowHeader = CreateHeader("Window", "|cffffc233")
+    CreateMenuItem("Say", "report say window 5")
+    CreateMenuItem("Party", "report party window 5")
+    CreateMenuItem("Raid", "report raid window 5")
+    CreateMenuItem("Guild", "report guild window 5")
 
     yOffset = yOffset - 4
     CreateHeader("Damage", "|cffff6666")

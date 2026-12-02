@@ -1260,6 +1260,36 @@ function Utils.SessionDuration(session, sessionType, sessionId)
     return nil
 end
 
+-- Every chat line goes through here. The global SendChatMessage was deprecated in
+-- 11.2 in favour of C_ChatInfo.SendChatMessage and is only a fallback that a client
+-- may not load; calling it bare made the report fail there.
+--
+-- `index` is the line's place in a report: lines go out 0.2 seconds apart, like the
+-- reference, so a long one is not cut off by the server's flood limit. Say, yell and
+-- channels are the exception: in the open world the game only takes them straight
+-- from a click, and a timer is none.
+--
+-- Party and raid turn into the instance chat inside a group made by the group
+-- finder, where the other two reach nobody.
+function Utils.SendChatLine(msg, channel, target, index)
+    local send = (C_ChatInfo and C_ChatInfo.SendChatMessage) or SendChatMessage
+    if not send then return end
+    if (channel == "PARTY" or channel == "RAID") and LE_PARTY_CATEGORY_INSTANCE and GetNumGroupMembers then
+        local ok, n = pcall(GetNumGroupMembers, LE_PARTY_CATEGORY_INSTANCE)
+        if ok and type(n) == "number" and n > 0 then channel = "INSTANCE_CHAT" end
+    end
+    local function go()
+        local ok, err = pcall(send, msg, channel, nil, target)
+        if not ok then Utils.LogError("REPORT", "chat: " .. tostring(err)) end
+    end
+    local needsClick = channel == "SAY" or channel == "YELL" or channel == "CHANNEL"
+    if needsClick or not index or index <= 1 then
+        go()
+    else
+        C_Timer.After((index - 1) * 0.2, go)
+    end
+end
+
 function Utils.GetDisplayName(name, guid)
     if not name or name == "" then return "Unknown", false end
 

@@ -259,13 +259,13 @@ function Combat:ReportToChat(channel, segment, mode, numLines)
         if channel == "SELF" then
             print(line)
         elseif channel == "SAY" then
-            SendChatMessage(line, "SAY")
+            Utils.SendChatLine(line, "SAY")
         elseif channel == "PARTY" then
-            SendChatMessage(line, "PARTY")
+            Utils.SendChatLine(line, "PARTY")
         elseif channel == "RAID" then
-            SendChatMessage(line, "RAID")
+            Utils.SendChatLine(line, "RAID")
         elseif channel == "GUILD" then
-            SendChatMessage(line, "GUILD")
+            Utils.SendChatLine(line, "GUILD")
         elseif channel == "WHISPER" then
             -- whisper needs a target; handled by caller
         end

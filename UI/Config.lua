@@ -5264,6 +5264,14 @@ function Config:BuildCreditsTab()
     logCard.text:SetTextColor(unpack(CHANGELOG_TEXT))
     logCard.text:SetJustifyH("LEFT")
     logCard.text:SetText(table.concat({
+        "|cff66bbffv2.64.0|r\n",
+        "  |cff00cc66NEW|r |cffffcc00Report what the window shows, in any mode|r\n",
+        "    First section of the report menu, or /edm report party window 5.\n",
+        "    Every line also shows the share of the total. Retail and Forever.\n",
+        "  |cffff5555Fix|r |cffffcc00Report to chat|r\n",
+        "    Reads the window whose button you pressed and the fight it shows.\n",
+        "    Works on clients without the old chat function, and uses instance\n",
+        "    chat in group finder groups.\n\n",
         "|cff66bbffv2.63.9|r\n",
         "  |cffff5555Fix|r |cffffcc00A fight no longer ends while the group still fights|r\n",
         "    Dead in a dungeon or raid, during a boss, in an arena match or in a\n",

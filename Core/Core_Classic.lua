@@ -861,7 +861,7 @@ function Core:CreateNewWindow()
 end
 
 -- Report to chat with enhanced options
-function Core:ReportToChat(input)
+function Core:ReportToChat(input, instance)
     -- Parse channel and mode from input
     -- Format: /edm report [channel] [mode] [count]
     -- Examples: /edm report party damage 5
@@ -930,12 +930,10 @@ function Core:ReportToChat(input)
     if duration == 0 then duration = 1 end
 
     -- Helper function to send message
+    local sent = 0
     local function SendMsg(msg)
-        if channel == "WHISPER" and whisperTarget then
-            SendChatMessage(msg, channel, nil, whisperTarget)
-        else
-            SendChatMessage(msg, channel)
-        end
+        sent = sent + 1
+        Utils.SendChatLine(msg, channel, channel == "WHISPER" and whisperTarget or nil, sent)
     end
 
     -- Report own data
@@ -988,7 +986,7 @@ function Core:ReportToChat(input)
 
     local rows, total, totalPS, repDuration
     if EDM.UI and EDM.UI.BuildReportData then
-        rows, total, totalPS, repDuration = EDM.UI:BuildReportData(reportMode, reportCount)
+        rows, total, totalPS, repDuration = EDM.UI:BuildReportData(reportMode, reportCount, instance)
     end
 
     -- Fallback: if the UI helper isn't available, read the live segment directly.
@@ -1047,7 +1045,9 @@ function Core:ReportToChat(input)
 end
 
 -- Show chat report menu (for UI button) - using custom menu for reliable clicks
-function Core:ShowReportMenu(parentFrame)
+function Core:ShowReportMenu(parentFrame, instance)
+    -- The report is about the window whose button was pressed, not the first one.
+    self.reportInstance = instance
     if not self.reportMenu then
         self.reportMenu = self:CreateReportMenu()
     end
@@ -1123,7 +1123,7 @@ function Core:CreateReportMenu()
             btn.bg:SetColorTexture(0.15, 0.15, 0.2, 0)
         end)
         btn:SetScript("OnClick", function()
-            Core:ReportToChat(command)
+            Core:ReportToChat(command, Core.reportInstance)
             menu:Hide()
         end)
 

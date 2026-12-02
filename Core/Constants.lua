@@ -68,7 +68,7 @@ local C = EDM.Constants
 
 C.ADDON_NAME = "EpicDamageMeter"
 C.ADDON_SHORT = "EDM"
-C.VERSION = "2.63.9"
+C.VERSION = "2.64.0"
 
 -- Brand: one palette and one wordmark, taken from the addon's logo (the
 -- flame, sword and rising bars on navy, "DAMAGE" in orange-gold, "METER" in
