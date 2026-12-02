@@ -1,4 +1,4 @@
-# EpicDamageMeter
+# Epic Damage Meter (EpicDamageMeter)
 
 A damage meter for World of Warcraft with real-time graphs and a custom UI.
 
@@ -7,7 +7,7 @@ Mists of Pandaria and WoW Forever.
 
 ## Download
 
-- **Wago Addons:** search for EpicDamageMeter on https://addons.wago.io or in the Wago app
+- **Wago Addons:** [Epic Damage Meter on Wago Addons](https://addons.wago.io/addons/epic-damage-meter), also through the Wago app
 - **GitHub:** the zip attached to each release on the [Releases page](https://github.com/JugoBetrugoTV/EpicDamageMeter/releases)
 - **WowUp:** through the WowUp Hub, which reads the GitHub releases
 
